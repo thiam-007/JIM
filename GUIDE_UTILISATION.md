@@ -178,7 +178,9 @@ Compare le **total enregistré à l'accueil** avec le **nombre de passés à cha
 
 ### Rapport post-événement
 
-Cliquer sur **Imprimer / PDF** pour générer un rapport complet imprimable.
+Depuis la gestion des invitations d'un événement, cliquer sur **Rapport PDF** pour générer le rapport imprimable. Il inclut les statistiques des invitations ainsi que le nombre de demandes reçues, ventilées par statut (en attente, en traitement, approuvées et refusées).
+
+Pour envoyer manuellement un rappel aux personnes ayant confirmé leur présence, utiliser **Rappeler les confirmés** dans la gestion des invitations et confirmer l'envoi. Le bouton ne concerne que les inscriptions confirmées et est désactivé à partir du jour de l'événement.
 
 ---
 

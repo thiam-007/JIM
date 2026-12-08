@@ -54,6 +54,22 @@
         </div>
       </div>
 
+      <div v-if="invitationRequestsLoading" class="inv-requests-status fb" role="status">
+        Chargement des statistiques des demandes d’invitation…
+      </div>
+      <div v-else-if="invitationRequestsError" class="inv-requests-error fb" role="alert">
+        <span>Impossible de charger les statistiques des demandes : {{ invitationRequestsError }}</span>
+        <button type="button" @click="loadInvitationRequests">Réessayer</button>
+      </div>
+      <div v-else class="inv-requests-stats fb" aria-label="Statistiques des demandes d’invitation">
+        <strong>Demandes d’invitation</strong>
+        <div class="inv-request-stat"><b>{{ requestStats.total }}</b><span>Total</span></div>
+        <div class="inv-request-stat"><b>{{ requestStats.pending }}</b><span>En attente</span></div>
+        <div class="inv-request-stat"><b>{{ requestStats.processing }}</b><span>En traitement</span></div>
+        <div class="inv-request-stat"><b>{{ requestStats.approved }}</b><span>Approuvées</span></div>
+        <div class="inv-request-stat"><b>{{ requestStats.rejected }}</b><span>Refusées</span></div>
+      </div>
+
       <!-- Statistiques des profils -->
       <div class="form-card profile-stats-card" v-if="!loading && stats.presents > 0" style="margin-bottom: 20px; box-shadow: 0 10px 30px rgba(132,89,54,0.06); border: 1.5px solid rgba(132,89,54,0.1);">
         <div class="fh fh-a" style="padding: 16px 24px; border-bottom: 1px solid rgba(132,89,54,0.08);">
@@ -137,11 +153,15 @@
             <AppIcon :name="sending ? 'loader' : 'refresh-cw'" :size="15" />
             Relancer ({{ reminderCount }})
           </button>
+          <button class="btn-send btn-reminder" title="Rappeler les participants ayant confirmé leur présence" aria-label="Rappeler les participants confirmés" @click="confirmAttendanceReminders" :disabled="sending || attendanceReminderCount === 0">
+            <AppIcon :name="sending ? 'loader' : 'check-circle'" :size="15" />
+            Rappeler les confirmés ({{ attendanceReminderCount }})
+          </button>
           <button class="inv-icon-action inv-report-action" type="button" @click="exportInvitationsExcel" :disabled="exportingExcel || api.invitations.length === 0" title="Télécharger toutes les personnes invitées, tous statuts confondus" aria-label="Exporter la liste complète des invités">
             <AppIcon :name="exportingExcel ? 'loader' : 'download'" :size="16" :class="{ spin: exportingExcel }" />
             <span class="compact-action-label">{{ exportingExcel ? 'Exportation…' : 'Exporter Excel' }}</span>
           </button>
-          <button class="inv-icon-action inv-report-action" type="button" @click="printEventReport" title="Exporter le rapport PDF de l’événement" aria-label="Exporter le rapport PDF de l’événement">
+          <button class="inv-icon-action inv-report-action" type="button" @click="printEventReport" :disabled="invitationRequestsLoading || !!invitationRequestsError" title="Exporter le rapport PDF de l’événement" aria-label="Exporter le rapport PDF de l’événement">
             <AppIcon name="file-text" :size="16" />
             <span class="compact-action-label">Rapport PDF</span>
           </button>
@@ -500,6 +520,9 @@ const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000'
 const eventId = route.params.eventId
 const evenement = ref(null)
 const loading = ref(false)
+const invitationRequests = ref([])
+const invitationRequestsLoading = ref(true)
+const invitationRequestsError = ref('')
 const search = ref('')
 const filterStatut = ref('')
 const showAddModal = ref(false)
@@ -577,7 +600,8 @@ onMounted(async () => {
     const [evtList] = await Promise.allSettled([
       api.get('/api/evenements'),
       api.fetchInvitations(eventId),
-      api.fetchInvites()
+      api.fetchInvites(),
+      loadInvitationRequests()
     ])
     if (evtList.status === 'fulfilled') {
       evenement.value = (evtList.value || []).find(e => String(e.id) === String(eventId)) || null
@@ -586,6 +610,18 @@ onMounted(async () => {
     loading.value = false
   }
 })
+
+async function loadInvitationRequests() {
+  invitationRequestsLoading.value = true
+  invitationRequestsError.value = ''
+  try {
+    invitationRequests.value = await api.get(`/api/invitation-requests?event_id=${encodeURIComponent(eventId)}`) || []
+  } catch (error) {
+    invitationRequestsError.value = error.message || 'Erreur inconnue'
+  } finally {
+    invitationRequestsLoading.value = false
+  }
+}
 
 const stats = computed(() => {
   const list = api.invitations
@@ -597,6 +633,14 @@ const stats = computed(() => {
     presents: list.filter(i => i.statut === 'present').length,
   }
 })
+
+const requestStats = computed(() => ({
+  total: invitationRequests.value.length,
+  pending: invitationRequests.value.filter(request => request.status === 'pending').length,
+  processing: invitationRequests.value.filter(request => request.status === 'processing').length,
+  approved: invitationRequests.value.filter(request => request.status === 'approved').length,
+  rejected: invitationRequests.value.filter(request => request.status === 'rejected').length
+}))
 
 const responseStats = computed(() => {
   const list = api.invitations || []
@@ -667,6 +711,12 @@ const canSendReminders = computed(() => {
 const reminderCount = computed(() =>
   canSendReminders.value
     ? api.invitations.filter(i => i.statut === 'envoye' && !i.date_reponse).length
+    : 0
+)
+
+const attendanceReminderCount = computed(() =>
+  canSendReminders.value
+    ? api.invitations.filter(i => i.statut === 'inscrit').length
     : 0
 )
 
@@ -839,13 +889,31 @@ async function sendReminders() {
   await sendInvitationBatch(pendingInvites, 'Relances terminées', true)
 }
 
-async function sendInvitationBatch(pendingInvites, label, reminder = false) {
+function confirmAttendanceReminders() {
+  if (!attendanceReminderCount.value) return
+
+  openConfirmModal({
+    title: 'Rappeler les participants confirmés',
+    message: `Envoyer un rappel par e-mail aux ${attendanceReminderCount.value} personne(s) ayant confirmé leur présence ?`,
+    confirmLabel: 'Envoyer les rappels',
+    action: () => {
+      const confirmedInvites = api.invitations.filter(i => i.statut === 'inscrit')
+      return sendInvitationBatch(confirmedInvites, 'Rappels aux participants terminés', false, true)
+    }
+  })
+}
+
+async function sendInvitationBatch(pendingInvites, label, reminder = false, attendanceReminder = false) {
   const ids = pendingInvites.map(i => i.id)
   if (ids.length === 0) return
 
   sending.value = true
   try {
-    const res = await api.post(`/api/invitations/send`, { invitation_ids: ids, reminder })
+    const res = await api.post(`/api/invitations/send`, {
+      invitation_ids: ids,
+      reminder,
+      attendance_reminder: attendanceReminder
+    })
     const failedReasons = res.results ? res.results.filter(r => r.status === 'failed').map(r => '- ' + (r.error || 'Erreur inconnue')).join('\n') : ''
     showNotification({
       title: label,
@@ -868,6 +936,11 @@ function printEventReport() {
     ['Confirmations', stats.value.inscrits],
     ['Refus', stats.value.declines],
     ['Présents', stats.value.presents],
+    ['Demandes d’invitation reçues', requestStats.value.total],
+    ['Demandes en attente', requestStats.value.pending],
+    ['Demandes en traitement', requestStats.value.processing],
+    ['Demandes approuvées', requestStats.value.approved],
+    ['Demandes refusées', requestStats.value.rejected],
     ['Absents après l’événement', responseStats.value.noShows],
     ['Taux de réponse', `${responseStats.value.responseRate}%`],
     ['Délai moyen de réponse', `${responseStats.value.averageDays} jour(s)`]
@@ -1405,6 +1478,29 @@ async function importExcelOrCSV(event) {
 .inv-stat.red .inv-stat-num { color: var(--rouge); }
 .inv-stat.blue .inv-stat-num { color: #1565c0; }
 .inv-stat-label { font-size: .76rem; font-weight: 700; color: var(--brun); opacity: .7; text-transform: uppercase; letter-spacing: .6px; }
+.inv-requests-status, .inv-requests-error, .inv-requests-stats {
+  padding-top: 12px;
+  padding-bottom: 12px;
+  border-top: 1px solid rgba(132,89,54,.1);
+}
+.inv-requests-status { color: var(--brun); opacity: .75; }
+.inv-requests-error { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--rouge); }
+.inv-requests-error button {
+  flex: 0 0 auto;
+  padding: 7px 12px;
+  border: 1px solid rgba(177,34,42,.35);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--rouge);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.inv-requests-stats { display: flex; align-items: baseline; flex-wrap: wrap; gap: 10px 24px; }
+.inv-requests-stats > strong { color: var(--brun); }
+.inv-request-stat { display: flex; align-items: baseline; gap: 7px; }
+.inv-request-stat b { color: var(--rouge); font-size: 1.15rem; }
+.inv-request-stat span { color: var(--brun); font-size: .76rem; font-weight: 700; text-transform: uppercase; letter-spacing: .4px; opacity: .7; }
 
 /* Toolbar */
 .inv-toolbar {
@@ -1666,6 +1762,7 @@ async function importExcelOrCSV(event) {
 
 @media (max-width: 640px) {
   .inv-stats-bar { gap: 16px; }
+  .inv-requests-error { align-items: flex-start; flex-direction: column; }
   .profile-stats-card > .fb { grid-template-columns: 1fr !important; }
   .inv-toolbar { flex-direction: column; align-items: stretch; }
   .inv-actions { flex-direction: column; }

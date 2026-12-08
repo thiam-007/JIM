@@ -621,9 +621,9 @@ export async function sendContactReceipt({ prenom, email, sujet }) {
 
 /**
  * Send a confirmation email with a QR code link.
- * @param {{ invite: object, evenement: object, qrCodeDataUrl: string, token: string }} params
+ * @param {{ invite: object, evenement: object, qrCodeDataUrl: string, token: string, isReminder?: boolean }} params
  */
-export async function sendConfirmation({ invite, evenement, qrCodeDataUrl, token }) {
+export async function sendConfirmation({ invite, evenement, qrCodeDataUrl, token, isReminder = false }) {
   const fullName = `${invite.prenom} ${invite.nom}`
   const palette = INVITATION_COLORS
 
@@ -641,7 +641,7 @@ export async function sendConfirmation({ invite, evenement, qrCodeDataUrl, token
     <!-- Success banner -->
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:${palette.heading};margin:0 0 24px;"><tr><td style="padding:16px 24px;text-align:center;">
       <p style="margin:0;color:#ffffff;font-size:16px;font-family:Arial,Helvetica,sans-serif;font-weight:bold;">
-        ✅ Inscription confirmée !
+        ${isReminder ? 'Rappel : votre présence est confirmée' : '✅ Inscription confirmée !'}
       </p>
     </td></tr></table>
 
@@ -650,7 +650,9 @@ export async function sendConfirmation({ invite, evenement, qrCodeDataUrl, token
     </h2>
 
     <p style="margin:0 0 16px;color:${palette.text};font-size:15px;line-height:1.7;font-family:Arial,Helvetica,sans-serif;">
-      Nous avons bien enregistré votre participation à l'événement&nbsp;:
+      ${isReminder
+        ? 'Nous vous rappelons que votre participation est bien confirmée. Nous serons ravis de vous accueillir.'
+        : 'Nous avons bien enregistré votre participation à l’événement&nbsp;:'}
     </p>
 
     <!-- Event title -->
@@ -722,8 +724,8 @@ export async function sendConfirmation({ invite, evenement, qrCodeDataUrl, token
       from: getFromAddress(),
       to: invite.email,
       replyTo: process.env.CONTACT_EMAIL || 'musee@expertisefrance.fr',
-      subject: `Confirmation — ${evenement.titre}`,
-      html: emailShell(body, { title: 'CONFIRMATION', palette: 'invitation' }),
+      subject: `${isReminder ? 'Rappel' : 'Confirmation'} — ${evenement.titre}`,
+      html: emailShell(body, { title: isReminder ? 'RAPPEL DE PARTICIPATION' : 'CONFIRMATION', palette: 'invitation' }),
       attachments
     })
     return info

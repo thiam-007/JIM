@@ -1,12 +1,12 @@
 import { Router } from 'express'
 import { v4 as uuidv4 } from 'uuid'
 import supabase from '../config/supabase.js'
-import { sendInvitation } from '../services/emailService.js'
-import { generateQrPng } from '../services/qrService.js'
+import { sendConfirmation, sendInvitation } from '../services/emailService.js'
+import { generateQrDataUrl } from '../services/qrService.js'
 import { normalizeEmail } from '../utils/emailValidator.js'
 import { authMiddleware, requireAdmin } from '../middleware/auth.js'
 import { recordAudit } from '../utils/audit.js'
-import { isBeforeEventDay } from '../utils/eventReminderEligibility.js'
+import { isBeforeEventDay, isConfirmedAttendanceReminderEligible } from '../utils/eventReminderEligibility.js'
 
 const router = Router()
 
@@ -155,10 +155,13 @@ router.delete('/:id', async (req, res, next) => {
 // ─── Send invitation emails ────────────────────────────────────────────────────
 router.post('/send', async (req, res, next) => {
   try {
-    const { invitation_ids, reminder = false } = req.body
+    const { invitation_ids, reminder = false, attendance_reminder: attendanceReminder = false } = req.body
 
     if (!Array.isArray(invitation_ids) || invitation_ids.length === 0) {
       return res.status(400).json({ error: 'invitation_ids doit être un tableau non vide' })
+    }
+    if (reminder && attendanceReminder) {
+      return res.status(400).json({ error: 'Un seul type de rappel peut être envoyé à la fois' })
     }
 
     // Fetch invitations with related data
@@ -171,7 +174,7 @@ router.post('/send', async (req, res, next) => {
         date_envoi,
         relances_count,
         invite_id,
-        invites ( id, prenom, nom, email ),
+        invites ( id, prenom, nom, email, organisation, titre_poste ),
         evenements ( id, titre, description, date_debut, date_fin, lieu, invitation_card_url )
       `)
       .in('id', invitation_ids)
@@ -184,6 +187,17 @@ router.post('/send', async (req, res, next) => {
     for (const invitation of invitations) {
       const invite = invitation.invites
       const evenement = invitation.evenements
+
+      if (attendanceReminder && !isConfirmedAttendanceReminderEligible(invitation)) {
+        results.push({
+          id: invitation.id,
+          status: 'skipped',
+          reason: invitation.statut === 'inscrit'
+            ? 'Les rappels sont arrêtés à partir du jour de l’événement'
+            : 'La présence n’est pas confirmée'
+        })
+        continue
+      }
 
       if (!invite?.email) {
         results.push({ id: invitation.id, status: 'skipped', reason: 'Pas d\'email' })
@@ -203,13 +217,24 @@ router.post('/send', async (req, res, next) => {
 
       try {
         const rsvpUrl = `${frontendUrl}/rsvp/${invitation.token}`
-        await sendInvitation({ invite, evenement, rsvpUrl, isReminder: reminder, token: invitation.token })
+        if (attendanceReminder) {
+          const qrCodeDataUrl = await generateQrDataUrl(invitation.token, frontendUrl)
+          await sendConfirmation({
+            invite,
+            evenement,
+            qrCodeDataUrl,
+            token: invitation.token,
+            isReminder: true
+          })
+        } else {
+          await sendInvitation({ invite, evenement, rsvpUrl, isReminder: reminder, token: invitation.token })
+        }
 
-        // Met à jour date_envoi
-        const update = reminder
+        const update = reminder || attendanceReminder
           ? { derniere_relance_at: new Date().toISOString(), relances_count: (invitation.relances_count || 0) + 1 }
           : { date_envoi: new Date().toISOString(), statut: 'envoye' }
-        await supabase.from('invitations').update(update).eq('id', invitation.id)
+        const { error: updateError } = await supabase.from('invitations').update(update).eq('id', invitation.id)
+        if (updateError) throw updateError
 
         results.push({ id: invitation.id, status: 'sent', email: invite.email })
       } catch (emailErr) {
@@ -222,7 +247,10 @@ router.post('/send', async (req, res, next) => {
     const failed = results.filter((r) => r.status === 'failed').length
     const skipped = results.filter((r) => r.status === 'skipped').length
 
-    await recordAudit(req, { action: reminder ? 'invitations_reminded' : 'invitations_sent', entityType: 'evenement', metadata: { count: sent, failed, skipped } })
+    const action = attendanceReminder
+      ? 'confirmed_invitations_reminded'
+      : (reminder ? 'invitations_reminded' : 'invitations_sent')
+    await recordAudit(req, { action, entityType: 'evenement', metadata: { count: sent, failed, skipped } })
 
     res.json({ sent, failed, skipped, results })
   } catch (err) {

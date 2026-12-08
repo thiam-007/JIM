@@ -11,3 +11,8 @@ export function isBeforeEventDay(dateStart, now = new Date()) {
 
   return currentDay < eventDay
 }
+
+export function isConfirmedAttendanceReminderEligible(invitation, now = new Date()) {
+  return invitation?.statut === 'inscrit' &&
+    isBeforeEventDay(invitation.evenements?.date_debut, now)
+}

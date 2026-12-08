@@ -31,7 +31,6 @@ import { validateRemoteUrl, isSafeImageContentType } from './utils/remoteUrl.js'
 // Middleware
 import { authMiddleware } from './middleware/auth.js'
 import { errorHandler } from './middleware/errorHandler.js'
-import { sendAutomaticReminders } from './services/reminderService.js'
 
 // ─── App setup ─────────────────────────────────────────────────────────────────
 
@@ -233,18 +232,6 @@ const startServer = async () => {
     console.log(`   Supabase URL : ${process.env.SUPABASE_URL || '(not set)'}`)
     console.log(`   Environment  : ${process.env.NODE_ENV || 'development'}`)
   })
-
-  const intervalHours = Number(process.env.REMINDER_INTERVAL_HOURS) || 24
-  const runReminders = async () => {
-    try {
-      const result = await sendAutomaticReminders()
-      if (result.processed) console.log(`📨 Relances automatiques : ${result.sent} envoyée(s), ${result.failed} échec(s)`)
-    } catch (error) {
-      console.error('Relances automatiques indisponibles:', error.message)
-    }
-  }
-  setTimeout(runReminders, 60 * 1000)
-  setInterval(runReminders, intervalHours * 60 * 60 * 1000)
 }
 
 startServer()
