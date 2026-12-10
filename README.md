@@ -179,4 +179,4 @@ Déploiement en continu connecté à votre dépôt Git.
 
 ---
 
-*Musée Virtuel de Guinée · JIM 2026*
+*Musée Virtuel de Guinée ·  2026*
