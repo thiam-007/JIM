@@ -83,6 +83,7 @@ onMounted(async () => {
     const response = await fetch(`${apiUrl}/api/rsvp/evenement/${encodeURIComponent(route.params.eventId)}`)
     const data = await response.json().catch(() => ({}))
     if (!response.ok) throw new Error(data.error || 'Événement introuvable ou indisponible.')
+    if (isEventPast(data)) throw new Error('Cet événement est terminé. Les demandes d’invitation ne sont plus possibles.')
     evenement.value = data
   } catch (requestError) {
     error.value = requestError.message
@@ -92,6 +93,10 @@ onMounted(async () => {
 })
 
 async function submitRequest() {
+  if (evenement.value && isEventPast(evenement.value)) {
+    submitError.value = 'Cet événement est terminé. Les demandes d’invitation ne sont plus possibles.'
+    return
+  }
   submitting.value = true
   submitError.value = ''
   try {
@@ -109,6 +114,11 @@ async function submitRequest() {
   } finally {
     submitting.value = false
   }
+}
+
+function isEventPast(evt) {
+  const reference = evt?.date_fin || evt?.date_debut
+  return Boolean(reference && Date.parse(reference) <= Date.now())
 }
 
 function formatDate(value) {

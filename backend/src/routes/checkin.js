@@ -4,6 +4,7 @@ import rateLimit from 'express-rate-limit'
 import supabase from '../config/supabase.js'
 import { authMiddleware, requireRoles } from '../middleware/auth.js'
 import { recordAudit } from '../utils/audit.js'
+import { isEventPast } from '../utils/eventAccess.js'
 
 const router = Router()
 
@@ -34,6 +35,18 @@ function formatTime(date) {
  */
 async function performCheckin(invitation, agent, req, res) {
   const { statut, id: invitation_id } = invitation
+
+  const { data: evenement, error: eventError } = await supabase
+    .from('evenements')
+    .select('id, titre, date_debut, date_fin')
+    .eq('id', invitation.evenement_id)
+    .maybeSingle()
+  if (eventError) throw eventError
+  if (isEventPast(evenement)) {
+    await supabase.from('checkins').insert({ invitation_id, agent: agent || null, success: false, message: 'Événement terminé' })
+    await recordAudit(req, { action: 'checkin_rejected', entityType: 'invitation', entityId: invitation_id, metadata: { reason: 'event_past', agent } })
+    return res.status(410).json({ error: 'Cet événement est terminé. Il n’est plus possible d’émarger.', statut })
+  }
 
   if (invitation.revoked_at || (invitation.expires_at && new Date(invitation.expires_at) <= new Date())) {
     await supabase.from('checkins').insert({ invitation_id, agent: agent || null, success: false, message: 'QR code expiré ou révoqué' })
@@ -210,7 +223,7 @@ router.post('/manual/:invitation_id', async (req, res, next) => {
 
     const { data: invitation, error } = await supabase
       .from('invitations')
-      .select('id, token, statut, heure_arrivee, expires_at, revoked_at, invites(prenom, nom, organisation)')
+      .select('id, token, statut, heure_arrivee, expires_at, revoked_at, evenement_id, invites(prenom, nom, organisation)')
       .eq('id', invitation_id)
       .single()
 
@@ -273,6 +286,17 @@ router.post('/register-onsite', async (req, res, next) => {
 
     if (!evenement_id) return res.status(400).json({ error: 'ID de l\'événement requis' })
     if (!prenom || !nom) return res.status(400).json({ error: 'Prénom et nom requis' })
+
+    const { data: evenement, error: eventError } = await supabase
+      .from('evenements')
+      .select('id, date_debut, date_fin')
+      .eq('id', evenement_id)
+      .maybeSingle()
+    if (eventError) throw eventError
+    if (!evenement) return res.status(404).json({ error: 'Événement introuvable' })
+    if (isEventPast(evenement)) {
+      return res.status(410).json({ error: 'Cet événement est terminé. Il n’est plus possible d’émarger.' })
+    }
 
     let inviteId = null
     let inviteData = null

@@ -10,6 +10,7 @@ import {
 } from '../services/emailService.js'
 import { normalizeEmail } from '../utils/emailValidator.js'
 import { recordAudit } from '../utils/audit.js'
+import { isEventPast } from '../utils/eventAccess.js'
 
 const router = Router()
 
@@ -64,6 +65,9 @@ router.post('/:eventId', requestLimiter, async (req, res, next) => {
     if (!evenement) return res.status(404).json({ error: 'Événement indisponible pour les demandes publiques' })
     if (!evenement.date_debut || !evenement.date_fin || Date.parse(evenement.date_fin) < Date.parse(evenement.date_debut)) {
       return res.status(409).json({ error: 'Les dates de cet événement doivent être renseignées avant de demander une invitation.' })
+    }
+    if (isEventPast(evenement)) {
+      return res.status(410).json({ error: 'Cet événement est terminé. Les demandes d’invitation ne sont plus possibles.' })
     }
 
     const { data: existingInvite, error: inviteLookupError } = await supabase
@@ -180,6 +184,9 @@ router.post('/:id/approve', authMiddleware, requireAdmin, async (req, res, next)
     if (evenement.statut !== 'publie') throw new Error('Cet événement n’est plus ouvert aux demandes publiques')
     if (!evenement.date_debut || !evenement.date_fin || Date.parse(evenement.date_fin) < Date.parse(evenement.date_debut)) {
       throw new Error('Les dates de cet événement doivent être corrigées avant d’approuver cette demande')
+    }
+    if (isEventPast(evenement)) {
+      throw new Error('Cet événement est terminé. Cette demande d’invitation ne peut plus être approuvée.')
     }
 
     let invite

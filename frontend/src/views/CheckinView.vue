@@ -76,6 +76,10 @@
           <span v-else>Connexion active</span>
           <strong v-if="pendingOfflineCount">{{ pendingOfflineCount }} en attente</strong>
         </div>
+        <div v-if="eventIsPast" class="ck-offline-banner" style="border-color:#a42d34; background:#ffeaea; color:#a42d34;">
+          <AppIcon name="alert-triangle" :size="15" />
+          <strong>Cet événement est terminé : l’émargement n’est plus possible.</strong>
+        </div>
       <div class="ck-report-actions" v-if="!loading && invitationsList.length">
         <button type="button" class="btn-report" @click="exportAttendanceCsv">
           <AppIcon name="download" :size="16" /> CSV invités
@@ -120,7 +124,7 @@
 
             <!-- Contrôles caméra -->
             <div class="ck-cam-controls">
-              <button v-if="!cameraActive" class="btn-start-cam" @click="startCamera">
+              <button v-if="!cameraActive" class="btn-start-cam" @click="startCamera" :disabled="eventIsPast">
                 <AppIcon name="camera" :size="18" /> Activer la caméra
               </button>
               <button v-else class="btn-stop-cam" @click="stopCamera">
@@ -242,9 +246,10 @@
                 placeholder="Rechercher par nom ou token QR…"
                 class="ck-manual-input"
                 @keyup.enter="doManualCheckin"
+                :disabled="eventIsPast"
               />
             </div>
-            <button class="btn-manual" @click="doManualCheckin" :disabled="!manualInput.trim() || processing">
+            <button class="btn-manual" @click="doManualCheckin" :disabled="eventIsPast || !manualInput.trim() || processing">
               <AppIcon :name="processing ? 'loader' : 'check'" :size="16" />
               {{ processing ? 'Vérification…' : 'Valider' }}
             </button>
@@ -300,7 +305,7 @@
             </div>
           </div>
           <div class="ck-manual-row" style="margin-top: 14px; display: flex; justify-content: flex-end;">
-            <button type="button" class="btn-import" @click="showRegisterModal = true" style="font-size: 0.85rem; font-weight: 700; border-radius: 999px;">
+            <button type="button" class="btn-import" @click="showRegisterModal = true" :disabled="eventIsPast" style="font-size: 0.85rem; font-weight: 700; border-radius: 999px;">
               <AppIcon name="user-plus" :size="15" /> Enregistrer sur place
             </button>
           </div>
@@ -493,6 +498,10 @@ const remainingCapacity = computed(() => {
   const capacity = Number(evenement.value?.capacite)
   return Number.isFinite(capacity) && capacity > 0 ? Math.max(0, capacity - presentCount.value) : '—'
 })
+const eventIsPast = computed(() => {
+  const reference = evenement.value?.date_fin || evenement.value?.date_debut
+  return Boolean(reference && Date.parse(reference) <= Date.now())
+})
 
 const successfulCheckins = computed(() => checkinLog.value.filter(entry => entry.success !== false))
 
@@ -681,6 +690,9 @@ function resolveCachedInvitation(input) {
 }
 
 function queueOfflineCheckin(input) {
+  if (eventIsPast.value) {
+    throw new Error('Cet événement est terminé. Il n’est plus possible d’émarger.')
+  }
   if (!isOffline.value) return false
   const invitation = resolveCachedInvitation(input)
   if (!invitation) return false
@@ -772,6 +784,7 @@ async function refreshLiveData() {
 }
 
 async function startCamera() {
+  if (eventIsPast.value) return
   try {
     stream = await navigator.mediaDevices.getUserMedia({
       video: { facingMode, width: { ideal: 1280 }, height: { ideal: 720 } }
@@ -834,6 +847,10 @@ function startScanLoop() {
 }
 
 async function handleScanResult(scannedText) {
+  if (eventIsPast.value) {
+    scanResult.value = { type: 'error', name: 'Événement terminé', message: 'Il n’est plus possible d’émarger.' }
+    return
+  }
   if (processing.value) return
   scanning.value = false
   processing.value = true
@@ -893,6 +910,10 @@ async function handleScanResult(scannedText) {
 }
 
 async function doManualCheckin() {
+  if (eventIsPast.value) {
+    manualError.value = 'Cet événement est terminé. Il n’est plus possible d’émarger.'
+    return
+  }
   if (!manualInput.value.trim() || processing.value) return
   manualError.value = ''
   manualMatches.value = []
@@ -1200,6 +1221,10 @@ function printPresentBadges() {
 }
 
 async function submitRegisterOnsite() {
+  if (eventIsPast.value) {
+    registerError.value = 'Cet événement est terminé. Il n’est plus possible d’émarger.'
+    return
+  }
   if (!registerForm.value.prenom.trim() || !registerForm.value.nom.trim()) return
   registerLoading.value = true
   registerError.value = ''

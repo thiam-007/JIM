@@ -111,7 +111,8 @@
           <button
             class="ev-btn-checkin"
             @click.stop="goToCheckin(evt)"
-            title="Émargement / Scan QR"
+            :disabled="isEventPast(evt)"
+            :title="isEventPast(evt) ? 'Émargement indisponible : événement terminé' : 'Émargement / Scan QR'"
           >
             <AppIcon name="scan" :size="15" /> Émargement
           </button>
@@ -421,7 +422,7 @@
               <div class="ev-form-actions mt-4" style="justify-content: space-between;">
                 <button class="btn-cancel" @click="closeDetailModal">Fermer</button>
                 <div style="display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px;">
-                  <button v-if="detailEvt?.statut === 'publie'" class="btn-primary-custom" @click="router.push({ name: 'InvitationRequest', params: { eventId: detailEvt.id } })" style="padding: 10px 16px; width: auto; font-size: 0.9rem;">
+                  <button v-if="detailEvt?.statut === 'publie' && !isEventPast(detailEvt)" class="btn-primary-custom" @click="router.push({ name: 'InvitationRequest', params: { eventId: detailEvt.id } })" style="padding: 10px 16px; width: auto; font-size: 0.9rem;">
                     <AppIcon name="mail" :size="16" /> Demander une invitation
                   </button>
                   <button class="btn-primary-custom" @click="shareEvent" style="padding: 10px 16px; width: auto; font-size: 0.9rem;">
@@ -724,6 +725,11 @@ function eventPhase(evt) {
   return { label: 'Terminé', className: 'badge-blue' }
 }
 
+function isEventPast(evt) {
+  const reference = evt?.date_fin || evt?.date_debut
+  return Boolean(reference && Date.parse(reference) <= Date.now())
+}
+
 function openCreate() {
   editingEvt.value = null
   form.value = { titre: '', description: '', date_debut: '', date_fin: '', lieu: '', capacite: '', format: 'presentiel', statut: 'brouillon', email_sujet: '', email_intro: '', email_signature: '', programme: [], intervenants: [], partenaires: [], sponsors: [], image_url: '', invitation_card_url: '' }
@@ -875,6 +881,7 @@ function goToInvitations(evt) {
 }
 
 function goToCheckin(evt) {
+  if (isEventPast(evt)) return
   router.push({ name: 'Checkin', params: { eventId: evt.id } })
 }
 

@@ -3,6 +3,7 @@ import rateLimit from 'express-rate-limit'
 import supabase from '../config/supabase.js'
 import { sendConfirmation } from '../services/emailService.js'
 import { generateQrDataUrl } from '../services/qrService.js'
+import { isEventPast } from '../utils/eventAccess.js'
 
 const router = Router()
 
@@ -209,6 +210,9 @@ router.get('/evenement/:id', async (req, res, next) => {
     if (error || !data) return res.status(404).json({ error: 'Événement introuvable' })
     if (data.statut !== 'publie') {
       return res.status(403).json({ error: 'Cet événement n\'est pas ouvert aux inscriptions publiques.' })
+    }
+    if (isEventPast(data)) {
+      return res.status(410).json({ error: 'Cet événement est terminé. Les demandes d’invitation ne sont plus possibles.' })
     }
     
     res.json(data)
