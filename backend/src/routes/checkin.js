@@ -5,6 +5,7 @@ import supabase from '../config/supabase.js'
 import { authMiddleware, requireRoles } from '../middleware/auth.js'
 import { recordAudit } from '../utils/audit.js'
 import { isEventPast } from '../utils/eventAccess.js'
+import { listCheckinInvitations } from '../services/checkinInvitations.js'
 
 const router = Router()
 
@@ -232,6 +233,16 @@ router.post('/manual/:invitation_id', async (req, res, next) => {
     }
 
     await performCheckin(invitation, agent, req, res)
+  } catch (err) {
+    next(err)
+  }
+})
+
+// ─── GET /api/checkin/:evenement_id/invitations — invitations for one event ───
+router.get('/:evenement_id/invitations', async (req, res, next) => {
+  try {
+    const invitations = await listCheckinInvitations(supabase, req.params.evenement_id)
+    res.json(invitations)
   } catch (err) {
     next(err)
   }

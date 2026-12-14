@@ -596,7 +596,7 @@ onMounted(async () => {
     const [evts, log, invs] = await Promise.allSettled([
       api.get('/api/evenements'),
       api.get(`/api/checkin/${eventId}/log`),
-      api.get(`/api/invitations?evenement_id=${eventId}`)
+      api.get(`/api/checkin/${eventId}/invitations`)
     ])
     if (evts.status === 'fulfilled') {
       evenement.value = (evts.value || []).find(e => String(e.id) === String(eventId)) || null
@@ -760,7 +760,7 @@ async function refreshLiveData() {
   try {
     const [log, invitations] = await Promise.all([
       api.get(`/api/checkin/${eventId}/log`),
-      api.get(`/api/invitations?evenement_id=${eventId}`)
+      api.get(`/api/checkin/${eventId}/invitations`)
     ])
     const rawLog = log?.log || log || []
     checkinLog.value = rawLog.map(row => ({
@@ -1000,7 +1000,7 @@ async function selectMatch(match) {
 
 async function loadInvitationsList() {
   try {
-    const res = await api.get(`/api/invitations?evenement_id=${eventId}`)
+    const res = await api.get(`/api/checkin/${eventId}/invitations`)
     invitationsList.value = res || []
     totalInscrits.value = invitationsList.value.filter(i => i.statut === 'inscrit' || i.statut === 'present').length
   } catch (err) {
